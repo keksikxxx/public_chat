@@ -1,0 +1,8 @@
+name: hello
+on: workflow_dispatch
+jobs:
+  hello:
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker version && echo "runner works"
