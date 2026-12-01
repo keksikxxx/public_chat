@@ -1,0 +1,6 @@
+projectKey=super-secure-chat
+serverUrl=http://localhost:9000
+serverVersion=26.5.0.122743
+dashboardUrl=http://localhost:9000/dashboard?id=super-secure-chat
+ceTaskId=ad21ad3b-41b6-41e2-a8c8-7e875a4d1d57
+ceTaskUrl=http://localhost:9000/api/ce/task?id=ad21ad3b-41b6-41e2-a8c8-7e875a4d1d57
