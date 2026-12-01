@@ -14,7 +14,7 @@ env:
   DD_URL: http://localhost:8080
   DD_PRODUCT: secure-chat
   # Must match the Product Type of the product you created in DefectDojo
-  DD_PRODUCT_TYPE: Web Application
+  DD_PRODUCT_TYPE: Research and Development
   DD_TOKEN: ${{ secrets.DD_TOKEN }}
 
 jobs:
