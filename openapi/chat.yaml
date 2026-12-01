@@ -1,0 +1,81 @@
+openapi: 3.0.3
+info:
+  title: Chat Service (REST)
+  version: 1.0.0
+servers:
+  - url: http://chat-service:3003
+security:
+  - bearerAuth: []
+paths:
+  /health:
+    get:
+      summary: Health check
+      security: []
+      responses:
+        '200':
+          description: Service is up
+  /api/chats:
+    get:
+      summary: Chats of the current user
+      responses:
+        '200':
+          description: List of chats
+        '401':
+          description: Unauthorized
+    post:
+      summary: Create a chat
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, members]
+              properties:
+                type:
+                  type: string
+                  enum: [direct, group]
+                  example: direct
+                members:
+                  type: array
+                  items:
+                    type: integer
+                  example: [2]
+      responses:
+        '201':
+          description: Chat created
+        '400':
+          description: Validation error
+  /api/chats/{chatId}/messages:
+    get:
+      summary: Messages of a chat (paginated)
+      parameters:
+        - name: chatId
+          in: path
+          required: true
+          schema:
+            type: integer
+            example: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            example: 50
+        - name: before
+          in: query
+          schema:
+            type: integer
+            example: 100
+      responses:
+        '200':
+          description: Messages
+        '403':
+          description: Not a chat member
+        '404':
+          description: Chat not found
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

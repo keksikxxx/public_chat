@@ -26,6 +26,7 @@ jobs:
   dast:
     name: DAST (OWASP ZAP)
     runs-on: self-hosted
+    timeout-minutes: 90
     env:
       # Dummy values: compose expects these variables, CI does not talk to real S3
       S3_ENDPOINT: http://localhost:9000
@@ -48,7 +49,7 @@ jobs:
           echo "gateway answered with HTTP $code"
           [ "$code" != "000" ]
 
-      - name: ZAP baseline scan of every service
+      - name: ZAP baseline scan (passive, every service)
         run: |
           mkdir -p reports && chmod 777 reports
           NET=$(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{end}}' gateway)
@@ -59,8 +60,49 @@ jobs:
               ghcr.io/zaproxy/zaproxy:stable zap-baseline.py \
               -t "http://${target}" -x "zap-${name}.xml" -I || true
             test -s "reports/zap-${name}.xml"
-            bash scripts/dd-upload.sh "ZAP Scan" "reports/zap-${name}.xml" "ZAP ${name}"
+            bash scripts/dd-upload.sh "ZAP Scan" "reports/zap-${name}.xml" "ZAP baseline ${name}"
           done
+
+      - name: ZAP authenticated API scan (OpenAPI, active)
+        run: |
+          # Two throwaway users; the first one's JWT is used by ZAP
+          reg() {
+            curl -sS --fail-with-body -X POST http://localhost:3001/api/auth/register \
+              -H 'Content-Type: application/json' \
+              -d "{\"username\":\"$1\",\"password\":\"password123\"}"
+          }
+          TOKEN=$(reg cialice | python3 -c 'import sys,json; print(json.load(sys.stdin)["token"])')
+          echo "::add-mask::$TOKEN"
+          reg cibob > /dev/null
+
+          mkdir -p reports && chmod 777 reports
+          cp openapi/*.yaml reports/
+
+          # ZAP config file: add the JWT to every request
+          printf '%s\n' \
+            'replacer.full_list(0).description=ci-jwt' \
+            'replacer.full_list(0).enabled=true' \
+            'replacer.full_list(0).matchtype=REQ_HEADER' \
+            'replacer.full_list(0).matchstr=Authorization' \
+            'replacer.full_list(0).regex=false' \
+            "replacer.full_list(0).replacement=Bearer ${TOKEN}" \
+            > reports/zap-auth.prop
+          chmod 644 reports/zap-auth.prop
+
+          NET=$(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{end}}' gateway)
+          for svc in auth user chat; do
+            docker run --rm --network "$NET" \
+              -v "$PWD/reports:/zap/wrk:rw" \
+              ghcr.io/zaproxy/zaproxy:stable zap-api-scan.py \
+              -t "${svc}.yaml" -f openapi -x "zap-api-${svc}.xml" -I \
+              -z "-configfile /zap/wrk/zap-auth.prop" || true
+            test -s "reports/zap-api-${svc}.xml"
+            bash scripts/dd-upload.sh "ZAP Scan" "reports/zap-api-${svc}.xml" "ZAP API ${svc}"
+          done
+
+      - name: Remove token file
+        if: always()
+        run: rm -f reports/zap-auth.prop
 
       - name: Show container logs on failure
         if: failure()

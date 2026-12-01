@@ -1,0 +1,111 @@
+openapi: 3.0.3
+info:
+  title: User Service
+  version: 1.0.0
+servers:
+  - url: http://user-service:3002
+security:
+  - bearerAuth: []
+paths:
+  /api/users/profile:
+    get:
+      summary: Current user profile
+      responses:
+        '200':
+          description: Profile
+        '401':
+          description: Unauthorized
+  /api/users/profile/{id}:
+    get:
+      summary: Another user's profile
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            example: 1
+      responses:
+        '200':
+          description: Profile
+        '404':
+          description: Not found
+  /api/users/public-key:
+    put:
+      summary: Update E2EE public key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [publicKey]
+              properties:
+                publicKey:
+                  type: string
+                  example: "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA\n-----END PUBLIC KEY-----"
+      responses:
+        '200':
+          description: Updated
+        '400':
+          description: Validation error
+  /api/users/search:
+    get:
+      summary: Search users by username
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+            example: cialice
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            example: 20
+      responses:
+        '200':
+          description: Search results
+  /api/users/public-keys:
+    post:
+      summary: Public keys of multiple users
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userIds]
+              properties:
+                userIds:
+                  type: array
+                  items:
+                    type: integer
+                  example: [1, 2]
+      responses:
+        '200':
+          description: Public keys
+  /api/users/status:
+    put:
+      summary: Update online status
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [online]
+              properties:
+                online:
+                  type: boolean
+                  example: true
+      responses:
+        '200':
+          description: Updated
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
