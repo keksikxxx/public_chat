@@ -84,7 +84,7 @@ jobs:
             -e TRIVY_CACHE_DIR=/tmp/trivy \
             -v "$HOME/.cache/trivy:/tmp/trivy" \
             -v "$PWD:/src" \
-            aquasec/trivy:latest fs \
+            aquasec/trivy:latest fs --timeout 30m --no-progress \
             --scanners vuln,misconfig \
             --format json --output /src/reports/trivy-fs.json /src
 
@@ -102,7 +102,7 @@ jobs:
               -v "$HOME/.cache/trivy:/tmp/trivy" \
               -v /var/run/docker.sock:/var/run/docker.sock \
               -v "$PWD:/src" \
-              aquasec/trivy:latest image \
+              aquasec/trivy:latest image --timeout 30m --no-progress \
               --format json --output "/src/reports/trivy-image-${name}.json" "$img"
             bash scripts/dd-upload.sh "Trivy Scan" "reports/trivy-image-${name}.json" "Trivy image ${img}"
           done
