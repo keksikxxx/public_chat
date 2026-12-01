@@ -1,0 +1,77 @@
+name: dast-pipeline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Only one DAST run at a time: it uses fixed host ports 3000-3003
+concurrency:
+  group: dast
+  cancel-in-progress: false
+
+env:
+  DD_URL: http://localhost:8080
+  DD_PRODUCT: secure-chat
+  # Must match the Product Type of the product in DefectDojo
+  DD_PRODUCT_TYPE: Research and Development
+  DD_TOKEN: ${{ secrets.DD_TOKEN }}
+
+jobs:
+  dast:
+    name: DAST (OWASP ZAP)
+    runs-on: self-hosted
+    env:
+      # Dummy values: compose expects these variables, CI does not talk to real S3
+      S3_ENDPOINT: http://localhost:9000
+      S3_REGION: ru-1
+      S3_BUCKET: ci-dummy
+      S3_ACCESS_KEY: ci-dummy
+      S3_SECRET_KEY: ci-dummy
+      S3_PUBLIC_URL: http://localhost:9000/ci-dummy
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Start the application
+        run: |
+          docker compose up -d --build --wait --wait-timeout 180
+          for i in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/ || true)
+            [ "$code" != "000" ] && break
+            sleep 2
+          done
+          echo "gateway answered with HTTP $code"
+          [ "$code" != "000" ]
+
+      - name: ZAP baseline scan of every service
+        run: |
+          mkdir -p reports && chmod 777 reports
+          NET=$(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{end}}' gateway)
+          for target in gateway:3000 auth-service:3001 user-service:3002 chat-service:3003; do
+            name=${target%%:*}
+            docker run --rm --network "$NET" \
+              -v "$PWD/reports:/zap/wrk:rw" \
+              ghcr.io/zaproxy/zaproxy:stable zap-baseline.py \
+              -t "http://${target}" -x "zap-${name}.xml" -I || true
+            test -s "reports/zap-${name}.xml"
+            bash scripts/dd-upload.sh "ZAP Scan" "reports/zap-${name}.xml" "ZAP ${name}"
+          done
+
+      - name: Show container logs on failure
+        if: failure()
+        run: docker compose logs --tail=100
+
+      - name: Stop the application
+        if: always()
+        run: docker compose down -v
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: zap-reports
+          path: reports/
