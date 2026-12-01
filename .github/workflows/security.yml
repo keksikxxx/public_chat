@@ -1,0 +1,114 @@
+name: security-pipeline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DD_URL: http://localhost:8080
+  DD_PRODUCT: secure-chat
+  # Must match the Product Type of the product you created in DefectDojo
+  DD_PRODUCT_TYPE: Web Application
+  DD_TOKEN: ${{ secrets.DD_TOKEN }}
+
+jobs:
+  secrets:
+    name: Secrets (Gitleaks)
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # full history, otherwise old commits are not scanned
+
+      - name: Run Gitleaks
+        run: |
+          mkdir -p reports
+          docker run --rm -u "$(id -u):$(id -g)" \
+            -v "$PWD:/repo" \
+            zricethezav/gitleaks:latest detect \
+            --source /repo --no-banner \
+            --report-format json --report-path /repo/reports/gitleaks.json \
+            --exit-code 0
+
+      - name: Upload to DefectDojo
+        run: bash scripts/dd-upload.sh "Gitleaks Scan" reports/gitleaks.json "Gitleaks"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gitleaks-report
+          path: reports/
+
+  sast:
+    name: SAST (Semgrep)
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run Semgrep
+        run: |
+          mkdir -p reports
+          docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "$PWD:/src" \
+            semgrep/semgrep:latest semgrep scan \
+            --config p/javascript --config p/typescript --config p/nodejs \
+            --config p/jwt --config p/owasp-top-ten \
+            --metrics=off \
+            --json --output /src/reports/semgrep.json /src
+
+      - name: Upload to DefectDojo
+        run: bash scripts/dd-upload.sh "Semgrep JSON Report" reports/semgrep.json "Semgrep"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: semgrep-report
+          path: reports/
+
+  sca:
+    name: SCA + images (Trivy)
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Trivy filesystem scan (dependencies + Dockerfile/compose misconfig)
+        run: |
+          mkdir -p reports "$HOME/.cache/trivy"
+          docker run --rm -u "$(id -u):$(id -g)" \
+            -e TRIVY_CACHE_DIR=/tmp/trivy \
+            -v "$HOME/.cache/trivy:/tmp/trivy" \
+            -v "$PWD:/src" \
+            aquasec/trivy:latest fs \
+            --scanners vuln,misconfig \
+            --format json --output /src/reports/trivy-fs.json /src
+
+      - name: Upload fs report to DefectDojo
+        run: bash scripts/dd-upload.sh "Trivy Scan" reports/trivy-fs.json "Trivy fs"
+
+      - name: Build images and scan them
+        run: |
+          docker compose build
+          for img in $(docker compose config --images | grep -v '^postgres'); do
+            name=$(echo "$img" | tr '/:' '__')
+            docker run --rm -u "$(id -u):$(id -g)" \
+              --group-add "$(stat -c %g /var/run/docker.sock)" \
+              -e TRIVY_CACHE_DIR=/tmp/trivy \
+              -v "$HOME/.cache/trivy:/tmp/trivy" \
+              -v /var/run/docker.sock:/var/run/docker.sock \
+              -v "$PWD:/src" \
+              aquasec/trivy:latest image \
+              --format json --output "/src/reports/trivy-image-${name}.json" "$img"
+            bash scripts/dd-upload.sh "Trivy Scan" "reports/trivy-image-${name}.json" "Trivy image ${img}"
+          done
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trivy-reports
+          path: reports/
