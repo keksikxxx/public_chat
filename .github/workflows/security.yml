@@ -86,6 +86,7 @@ jobs:
             -v "$PWD:/src" \
             aquasec/trivy:latest fs --timeout 30m --no-progress \
             --scanners vuln,misconfig \
+            --severity HIGH,CRITICAL --exit-code 1 \
             --format json --output /src/reports/trivy-fs.json /src
 
       - name: Upload fs report to DefectDojo
